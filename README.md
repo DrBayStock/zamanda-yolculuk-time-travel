@@ -129,6 +129,8 @@ The script installs missing packages, copies the program to `/opt/zamanda-yolcul
 login screen. It asks for your password. Log out, then pick "Time Travel" from the session list.
 To update, run `kur.sh` of the new version.
 
+It also adds one sudo setting, /etc/sudoers.d/zamanda-yolculuk, so that stars appear while you type your sudo password in a terminal. This applies to the whole system, and uninstalling removes it.
+
 **Tested only on Fedora.** The script also contains commands for Debian/Ubuntu/Mint, Arch/Manjaro and openSUSE,
 but they have not been tried on a real computer. If you try one, please open an issue and tell how it went.
 
