@@ -23,6 +23,7 @@ export XDG_MENU_PREFIX="${XDG_MENU_PREFIX:-plasma-}"
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-kde}"
 export MOZ_ENABLE_WAYLAND=1
 export _JAVA_AWT_WM_NONREPARENTING=1
+[[ -x $BURASI/sifre-sor.sh ]] && export SUDO_ASKPASS="${SUDO_ASKPASS:-$BURASI/sifre-sor.sh}"  # sudo -A diyen betikler için
 
 # klavye düzeni bilgisayarın ayarından alınır (bulunamazsa Türkçe)
 if [[ -z ${XKB_DEFAULT_LAYOUT:-} ]]; then

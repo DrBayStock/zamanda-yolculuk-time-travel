@@ -27,6 +27,15 @@ find "$HEDEF.yeni" -name '*.sh' -exec chmod 755 {} +
 [[ -e $HEDEF ]] && mv "$HEDEF" "$HEDEF.eski"
 mv "$HEDEF.yeni" "$HEDEF"
 rm -rf "$HEDEF.eski"
+# uçbirimde sudo şifre sorarken yazılanlar yıldız olarak görünür (sudo'nun kendi ayarı, ayrı dosyada; kaldırınca silinir)
+if [[ -d /etc/sudoers.d ]] && command -v visudo >/dev/null; then
+    g=$(mktemp) && printf '# Zamanda Yolculuk: şifre yazılırken yıldız görünsün\nDefaults pwfeedback\n' > "$g"
+    if visudo -cqf "$g" 2>/dev/null; then
+        install -m 0440 -o root -g root "$g" /etc/sudoers.d/zamanda-yolculuk
+        visudo -cq 2>/dev/null || rm -f /etc/sudoers.d/zamanda-yolculuk  # sudo asla bozulmasın
+    fi
+    rm -f "$g"
+fi
 # hızlı açılsın diye önceden derlenir; olmazsa da çalışır
 /usr/bin/python3 -m compileall -q "$HEDEF" >/dev/null 2>&1 || true
 command -v restorecon >/dev/null && restorecon -RF "$HEDEF" 2>/dev/null || true
