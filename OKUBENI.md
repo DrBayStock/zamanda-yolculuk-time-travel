@@ -129,6 +129,8 @@ Program `/opt/zamanda-yolculuk` içine kurulur ve bilgisayardaki bütün kullan�
 Kurulum bitince bu klasör gerekmez, silinebilir. Güncellemek için yeni sürümün `kur.sh` dosyasını
 çalıştır ya da Güncellemeler, "Bu programın sürümü…" içinden paketi seç.
 
+Kurulum bir de sudo ayarı ekler: /etc/sudoers.d/zamanda-yolculuk. Bununla uçbirimde sudo şifresi yazılırken yıldızlar görünür. Bütün sistemde geçerlidir, programı kaldırınca silinir.
+
 **Yalnız Fedora'da denendi.** Kurulum betiğinde Debian/Ubuntu/Mint, Arch/Manjaro ve openSUSE için de komutlar var
 (eksik paketleri o Linux'un kendi paket yöneticisiyle kurar), ama bunlar gerçek bir bilgisayarda denenmedi.
 Denersen sonucu "Issues" bölümüne yaz. Başkasına paket vermek için: Güncellemeler, "Bu programın sürümü…", "Paket yap".
@@ -154,7 +156,7 @@ solda Türkçesi, sağda çevirisi durur.
 | Süper+Z | Büyüteç (Süper+Alt+Yukarı, Süper+Alt+Aşağı ile ayarlanır) |
 | Ctrl+Alt+1 ... 9 | Kendi makroların (Makro Kaydedici) |
 | Alt+Shift | Öteki klavye düzeni (Klavye ayarında ikinci düzen seçiliyse) |
-| Ctrl+Alt+Delete | Menü: Arka Plan İşlemleri, öndeki programı zorla kapat |
+| Ctrl+Alt+Delete | Menü: Arka Plan İşlemleri, öndeki programı zorla kapat, masaüstünü yeniden aç, oturumu kapat |
 | Süper+V | Pano (son kopyaladıkların) |
 | Ctrl+Z | Masaüstünde ya da Dosya Yöneticisi'nde son işi geri alır |
 | Oynat, durdur, sonraki, önceki tuşları | Müzik Çalar, tarayıcı, Spotify gibi çalan program |
@@ -165,7 +167,6 @@ solda Türkçesi, sağda çevirisi durur.
 | Süper+Yukarı, Süper+Aşağı | Pencereyi büyütür, küçültür |
 | Süper+1, 2, 3, 4 | Masaüstü değiştirir (sayısı: Denetim Masası, Fare hızı) |
 | Süper+Shift+1, 2, 3, 4 | Pencereyi o masaüstüne gönderir |
-| Ctrl+Alt+Delete | Acil menü: Uçbirim, Masaüstünü yeniden aç, Oturumu kapat |
 
 ## Bir şey ters giderse
 
