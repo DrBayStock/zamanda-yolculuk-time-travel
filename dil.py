@@ -70,6 +70,14 @@ def t(yazi):
     return yazi
 
 
+def secilen():
+    """Kullanıcının seçtiği dil (oto olabilir); hiç seçmediyse boş. Sayfanın kaydı diske geç yazılır, bu hemen."""
+    try:
+        return str(json.loads((VERI / "dil.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return ""
+
+
 def yaz(k):
     if k != "oto" and not re.fullmatch(r"[A-Za-z0-9-]{2,20}", str(k)):
         return "Geçersiz ayar."

@@ -28,7 +28,7 @@ fi
 if [[ ${1:-} == kaldir || ${1:-} == remove ]]; then
     cd /
     rm -f "$ESKI_KISAYOL"
-    sudo rm -f "$OTURUM" "$KISAYOL" "$KOMUT"
+    sudo rm -f "$OTURUM" "$KISAYOL" "$KOMUT" /etc/sudoers.d/zamanda-yolculuk
     sudo rm -rf /opt/zamanda-yolculuk /opt/zamanda-yolculuk.yeni /opt/zamanda-yolculuk.eski
     de "Zamanda Yolculuk kaldırıldı." "Time Travel was removed."
     de "Ayarlarını da silmek istersen şu klasörü sil: $VERI" "To delete your settings too, delete this folder: $VERI"
@@ -91,6 +91,8 @@ hizmet obexd      || ekle bluez-obexd bluez-obexd bluez-obex bluez-obexd
 [[ -e /usr/share/xdg-desktop-portal/portals/wlr.portal ]] || ayni xdg-desktop-portal-wlr
 [[ -e /usr/share/xdg-desktop-portal/portals/gtk.portal ]] || ayni xdg-desktop-portal-gtk
 [[ $YON == pacman ]] && { var checkupdates || EKSIK+=(pacman-contrib); }
+/usr/bin/python3 -c 'import gi; gi.require_version("PolkitAgent", "1.0")' 2>/dev/null \
+    || ekle polkit-libs gir1.2-polkit-1.0 polkit typelib-1_0-PolkitAgent-1_0  # 3.1 görünümlü şifre penceresi
 bash oturum/onay-bul.sh >/dev/null || ekle polkit-kde mate-polkit polkit-gnome polkit-gnome  # parola penceresi
 
 kur() {  # $@ paketler

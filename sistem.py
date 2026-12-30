@@ -1,6 +1,7 @@
 # Lisans: GPL-3.0 (LICENSE dosyasına bak)
 """Ses, Wi-Fi, Bluetooth, pil, parlaklık, güç modu ve kapatma. Linux'un kendi
 araçlarını çağırır (wpctl, pactl, nmcli, bluetoothctl, busctl, systemctl)."""
+import base64
 import json
 import os
 import re
@@ -8,7 +9,10 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
+from urllib.parse import unquote
 
 ORTAM = dict(os.environ)
 CIKIS = "@DEFAULT_AUDIO_SINK@"
@@ -28,15 +32,45 @@ def calistir(*a, sure=4, girdi=None):
 
 
 # ------------------------------------------------------------------ ses
+# Sistemin kendi sayısı düşük yerde duyulmaz (%15'i -49 dB). Bizim %1'imiz sistemin %28'idir (-33 dB):
+# kısık ama duyulur; %0 gerçekten sessiz, %100 ve üstü sistemle aynı.
+SES_DIP = 0.28
+_ses_son = [None, 0]  # son yazılan: wpctl'in iki basamakla geri okuduğu değer, bizim yüzdemiz
+SES_IZIN = set()  # %100'ün üstü için uyarısı onaylanmış çıkışlar
+
+
+def ses_ham(y):
+    return 0.0 if y <= 0 else y / 100 if y >= 100 else SES_DIP + (1 - SES_DIP) * (y - 1) / 99
+
+
+def ses_yuzde(v):
+    if v <= 0:
+        return 0
+    return round(v * 100) if v >= 1 else max(1, min(100, round(1 + 99 * (v - SES_DIP) / (1 - SES_DIP))))
+
+
 def ses_oku():
     k, c, _ = calistir("wpctl", "get-volume", CIKIS)
     m = re.search(r"([\d.]+)", c)
-    return None if k or not m else {"hacim": round(float(m[1]) * 100), "sessiz": "MUTED" in c}
+    if k or not m:
+        return None
+    v = float(m[1])
+    return {"hacim": _ses_son[1] if _ses_son[0] == f"{v:.2f}" else ses_yuzde(v), "sessiz": "MUTED" in c}
+
+
+def ses_cikis():
+    """Seçili çıkış; aynı kartta kulaklıkla hoparlör ayrı sayılır."""
+    return next(((q["id"], q["kulak"]) for q in aygitlar() if q["secili"]), None)
 
 
 def ses(a):
     v = max(0, min(200, int(a["hacim"])))
-    k, _, h = calistir("wpctl", "set-volume", CIKIS, f"{v / 100:.2f}")
+    if v > 100:  # buraya ancak uyarı onaylanınca gelinir
+        SES_IZIN.add(ses_cikis())
+    ham = ses_ham(v)
+    k, _, h = calistir("wpctl", "set-volume", CIKIS, f"{ham:.4f}")
+    if not k:
+        _ses_son[:] = [f"{ham:.2f}", v]
     calistir("wpctl", "set-mute", CIKIS, "1" if a.get("sessiz") else "0")
     return h.strip() if k else ""
 
@@ -234,11 +268,88 @@ def bt_bag(a):
     return "Bağlanılamadı. Cihaz açık ve yakında mı?" if k or "Failed" in c else ""
 
 
+def _calanlar():
+    """Şu an çalan oynatıcıların D-Bus adları."""
+    _, c, _ = calistir("busctl", "--user", "list", "--no-legend", "--acquired")
+    l = [s.split()[0] for s in c.splitlines() if s.startswith("org.mpris.MediaPlayer2.")]
+    return [a for a in l if "Playing" in calistir("busctl", "--user", "get-property", a, "/org/mpris/MediaPlayer2",
+                                                  "org.mpris.MediaPlayer2.Player", "PlaybackStatus", sure=3)[1]]
+
+
+def bt_guvenli(mac):
+    """Cihaz ne olursa olsun yarım iş bırakmadan ayırır: ses ondan çıkıyorsa çalanı durdurur, dosyaları açıksa
+    diske yazıp bağını çözer, interneti ondan geliyorsa kapatır; sonra bağlantıyı keser ve kesildiğine bakar."""
+    if not re.fullmatch(r"[0-9A-F:]{17}", str(mac)):
+        return "Bilinmeyen cihaz."
+    alt = mac.replace(":", "_")
+    if alt in calistir("pactl", "get-default-sink")[1]:  # kulaklık gidince ses birden hoparlörden çıkmasın
+        for a in _calanlar():
+            calistir("busctl", "--user", "call", a, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Pause", sure=3)
+    for u in re.findall(r"-> (\S+://\S+)", calistir("gio", "mount", "-l")[1]):
+        v = unquote(u).upper()
+        if mac in v or alt in v:
+            os.sync()
+            k, _, h = calistir("gio", "mount", "-u", u, sure=60)
+            if k and "not mounted" not in h.lower():
+                return "Cihazdaki dosyalar kullanılıyor. Onları kapatıp yeniden dene."
+    for s in calistir("nmcli", "-t", "-f", "UUID,TYPE", "connection", "show", "--active")[1].splitlines():
+        no, _, tur = s.partition(":")
+        if tur == "bluetooth" and mac in calistir("nmcli", "-g", "bluetooth.bdaddr", "connection", "show", no)[1].replace("\\", "").upper():
+            calistir("nmcli", "connection", "down", no, sure=15)
+    calistir("bluetoothctl", "disconnect", mac, sure=20)
+    for _ in range(10):  # cihaz ayrılmasını bitirsin
+        if "Connected: yes" not in calistir("bluetoothctl", "info", mac)[1]:
+            return ""
+        time.sleep(.5)
+    return "Bağlantı kesilemedi. Yeniden dene."
+
+
 # ------------------------------------------------------------------ oturum
 def durum(_=None):
     s = ses_oku()
     return {"ses": s, "aygit": aygitlar() if s else [], "pil": pil(),
             "parlaklik": parlaklik_oku(), "guc": gucmodu_oku()}
+
+
+def kedi_durum(_=None):
+    """Gece ile Pamuk sorulunca bakar: disk, bellek, işlemci, sıcaklık, en çok yer tutanlar. Hiçbir şeyi değiştirmez."""
+    d = {"pil": pil(), "ses": ses_oku(), "cekirdek": os.cpu_count() or 1}
+    try:
+        u = shutil.disk_usage(Path.home())
+        d["disk"] = [u.free, u.total]
+    except OSError:
+        pass
+    try:
+        m = {k: int(v.split()[0]) * 1024 for k, v in (s.split(":", 1) for s in Path("/proc/meminfo").read_text().splitlines())}
+        d["bellek"] = [m["MemAvailable"], m["MemTotal"]]
+        d["yuk"] = float(Path("/proc/loadavg").read_text().split()[0])
+        d["sure"] = float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, KeyError, IndexError):
+        pass
+    isi = [v / 1000 for y in Path("/sys/class/hwmon").glob("hwmon*") if _oku(y / "name") in ("coretemp", "k10temp", "zenpower", "cpu_thermal")
+           for t in y.glob("temp*_input") if (v := sayi(t)) and 1000 < v < 130000]
+    if isi:
+        d["isi"] = round(max(isi))
+    top, sayfa, ben = {}, os.sysconf("SC_PAGE_SIZE"), os.getuid()
+    for y in Path("/proc").iterdir():
+        if y.name.isdigit():
+            try:
+                if y.stat().st_uid == ben:
+                    ad, rss = (y / "comm").read_text().strip(), int((y / "statm").read_text().split()[1]) * sayfa
+                    top[ad] = top.get(ad, 0) + rss
+            except (OSError, ValueError, IndexError):
+                pass
+    d["cok"] = sorted(top.items(), key=lambda q: -q[1])[:3]
+    k, c, _ = calistir("nmcli", "networking", "connectivity", "check", sure=8)
+    d["net"] = "" if k else c.strip()
+    return d
+
+
+def _oku(y):
+    try:
+        return y.read_text().strip()
+    except OSError:
+        return ""
 
 
 def kilitle():
@@ -491,6 +602,9 @@ def labwc_yaz():
     x = x.replace("    <!--YER-->\n", "".join(
         f'    <windowRule identifier="zamanda-yolculuk" title="{escape(re.sub(r"[][*?]", "?", t))}">'
         f'<action name="MoveTo" x="{int(a) + e[0]}" y="{int(b) + e[1]}"/></windowRule>\n' for t, (a, b) in YERLER.items()), 1)
+    yt = yazitipi()
+    if yt:
+        x = re.sub(r"<name>Zaman (Baslik|Yazi), Sans</name>", lambda _: f"<name>{escape(yt)}, Sans</name>", x)
     (d / "rc.xml").write_text(x, encoding="utf-8")
     # sağ tık ve Ctrl+Alt+Delete menüleri seçili dilde
     import dil
@@ -633,11 +747,73 @@ def medya(tus, bizimki):
     return False
 
 
+def yazitipleri(_=None):
+    """Bilgisayardaki yazı tipleri (içinde Latin harfleri olanlar)."""
+    k, c, _ = calistir("fc-list", ":charset=41", "--format", "%{family[0]}\\n", sure=15)
+    return sorted({q.strip() for q in c.splitlines() if q.strip() and not q.startswith((".", "Zaman "))}, key=str.casefold)
+
+
+def duvar_oteki(_=None):
+    """Öteki masaüstünün (KDE, GNOME…) duvar kağıdı, sayfaya verilecek küçük kopyası; bulunamazsa boş."""
+    aday, ayar = [], Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    try:
+        y = (ayar / "plasma-org.kde.plasma.desktop-appletsrc").read_text(encoding="utf-8", errors="replace")
+        aday += re.findall(r"^Image=(.+)$", y, re.M)
+    except OSError:
+        pass
+    for sema, anahtar in (("org.gnome.desktop.background", "picture-uri"), ("org.cinnamon.desktop.background", "picture-uri"),
+                          ("org.mate.background", "picture-filename")):
+        aday.append(calistir("gsettings", "get", sema, anahtar)[1].strip().strip("'"))
+    from urllib.parse import unquote, urlparse
+    from PyQt6.QtCore import QBuffer, QIODevice, Qt
+    from PyQt6.QtGui import QImageReader
+    for a in aday:
+        d = Path(unquote(urlparse(a).path) if a.startswith("file:") else a)
+        if not a or not d.is_absolute():
+            continue
+        if d.is_dir():  # KDE paketi: içinden en büyüğü
+            l = [q for q in d.glob("contents/images/*") if q.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".avif", ".jxl")]
+            l.sort(key=lambda q: q.stat().st_size, reverse=True)
+        else:
+            l = [d] if d.is_file() else []
+        for q in l:
+            r = QImageReader(str(q))
+            r.setAutoTransform(True)
+            i = r.read()
+            if i.isNull():
+                continue
+            if i.width() > 1920 or i.height() > 1200:
+                i = i.scaled(1920, 1200, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            b = QBuffer()
+            b.open(QIODevice.OpenModeFlag.WriteOnly)
+            if i.convertToFormat(i.Format.Format_RGB32).save(b, "JPEG", 82):
+                return "data:image/jpeg;base64," + base64.b64encode(bytes(b.data())).decode()
+    return ""
+
+
+def yazitipi(yer="sistem"):
+    """Seçilen yazı tipinin adı; seçilmediyse boş."""
+    v = (oku("yazitipi.json") or {}).get(yer, "")
+    v = {"duz": "Liberation Sans", "dak": "Zaman Yazi"}.get(v, v[2:] if str(v).startswith("f:") else "")
+    return re.sub(r"[^\w .+&()-]", "", v)[:80]
+
+
+def yazitipi_yaz(a):
+    """Pencere başlıkları, menüler ve kilit ekranı da aynı yazı tipini kullansın."""
+    y = {k: str(a.get(k, "piksel"))[:90] for k in ("sistem", "saat")}
+    if y != oku("yazitipi.json"):
+        sakla("yazitipi.json", y)
+        if "--oturum" in sys.argv:
+            labwc_yaz()
+            calistir("labwc", "--reconfigure")
+    return ""
+
+
 # yalnız kendi oturumumuzda
 OTURUM_ISLER = {"ekranlar": ekranlar, "ekran_yaz": ekran_yaz, "ekran_sakla": ekran_sakla,
                 "klavye": klavye, "klavye_yaz": klavye_yaz, "duzen": duzen, "duzen_degis": duzen_degis, "bekleme": bekleme, "gece": gece}
-ISLER = {"durum": durum, "ses": ses, "aygit": aygit, "parlaklik": parlaklik, "gucmodu": gucmodu,
+ISLER = {"kedi_durum": kedi_durum, "duvar_oteki": duvar_oteki, "yazitipleri": yazitipleri, "yazitipi_yaz": yazitipi_yaz, "durum": durum, "ses": ses, "aygit": aygit, "parlaklik": parlaklik, "gucmodu": gucmodu,
          "wifi": wifi, "wifi_ac": wifi_ac, "wifi_baglan": wifi_baglan, "wifi_kes": wifi_kes,
          "yazici": yazicilar, "yazici_sec": yazici_sec, "yazici_dene": yazici_dene,
          "yazici_iptal": yazici_iptal, "yazdir": yazdir,
-         "bt": bt, "bt_ac": bt_ac, "bt_bag": bt_bag}
+         "bt": bt, "bt_ac": bt_ac, "bt_bag": bt_bag, "bt_guvenli": bt_guvenli}

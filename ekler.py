@@ -53,20 +53,27 @@ def acilis(_=None):
 
 
 # ------------------------------------------------------------------ ses ve parlaklık göstergesi
+def ses_adim(n):
+    """Sesi n basamak (yüzde bir) açar ya da kısar. %100'ün üstüne onaysız çıkmaz: o zaman ikinci değer True döner."""
+    s = sistem.ses_oku()
+    if not s:
+        return None, False
+    y, sor = s["hacim"], False
+    hedef = max(0, min(200, y + n))
+    if hedef > 100 and y <= 100 and sistem.ses_cikis() not in sistem.SES_IZIN:
+        hedef, sor = 100, y == 100
+    kapali = s["sessiz"] and n < 0  # kapalıyken kısmak sesi açmaz
+    if hedef != y or s["sessiz"] != kapali:
+        sistem.ses({"hacim": hedef, "sessiz": kapali})
+    return ("ses", 0 if kapali else hedef, "Ses kapalı" if kapali or not hedef else f"Ses %{hedef}"), sor
+
+
 def tus(is_):
     """Klavye tuşunun işini yapar. Döner: (simge, yüzde ya da None, yazı)"""
     if is_ == "duzen":
         d = sistem.duzen_degis()["ad"]
         return ("klavye", None, f"Klavye: {d}") if d else None
-    if is_ in ("ses+", "ses-"):
-        if is_ == "ses+":
-            sistem.calistir("wpctl", "set-mute", sistem.CIKIS, "0")
-            s = sistem.ses_oku()
-            if not s or s["hacim"] < 100:  # %100'ün üstüne tuşla çıkılmaz, Ses Ayarı'ndan çıkılır
-                sistem.calistir("wpctl", "set-volume", "-l", "1.0", sistem.CIKIS, "5%+")
-        else:
-            sistem.calistir("wpctl", "set-volume", sistem.CIKIS, "5%-")
-    elif is_ == "sessiz":
+    if is_ == "sessiz":
         sistem.calistir("wpctl", "set-mute", sistem.CIKIS, "toggle")
     elif is_ == "mik":
         sistem.calistir("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle")
@@ -101,6 +108,7 @@ class Gosterge(QWidget):
     """Küçük pano: simge, dolan kutucuklar, yüzde. Ekranın en üst katmanına konur (katman.py);
     masaüstü bunu desteklemiyorsa ipucu türünde bir pencere olarak gösterilir."""
     geldi = pyqtSignal(object)
+    sesSor = pyqtSignal()  # %100'deyken bir daha basıldı: uyarı sorulacak
     EN, BOY = 336, 84
 
     def __init__(self, ana):
@@ -114,8 +122,35 @@ class Gosterge(QWidget):
         self.kat = None
         self.geldi.connect(self.goster)
         self.kilit = threading.Lock()
+        self.adim, self.adim_kilit, self.son = 0, threading.Lock(), 0.0
+
+    def ses_tus(self, n):
+        """Her basış yüzde bir. Tuş basılı tutulunca biriken basışlar tek işte toplanır; tuş bırakılınca ses de durur."""
+        an, ara = time.monotonic(), time.monotonic() - self.son
+        self.son = an
+        with self.adim_kilit:
+            self.adim += n
+
+        def yap():
+            with self.kilit:
+                with self.adim_kilit:
+                    k, self.adim = self.adim, 0
+                if not k:
+                    return
+                try:
+                    v, sor = ses_adim(k)
+                except Exception as h:
+                    v, sor = None, False
+                    print(f"[tuş] ses: {h!r}", file=sys.stderr, flush=True)
+                self.geldi.emit(v)
+                if sor and ara > .35:  # basılı tutarken değil, yeniden basınca sorar
+                    self.sesSor.emit()
+        threading.Thread(target=yap, daemon=True).start()
 
     def tus(self, is_):
+        if is_ in ("ses+", "ses-"):
+            return self.ses_tus(1 if is_ == "ses+" else -1)
+
         def yap():
             with self.kilit:  # tuş basılı tutulunca işler sırayla
                 try:
@@ -188,7 +223,7 @@ class Gosterge(QWidget):
         p.fillRect(self.EN - 4, 2, 2, self.BOY - 4, QColor("#808080"))
         r = QPixmap(str(BURASI / f"oturum/paylas/g-{simge}.png"))
         p.drawPixmap(QRect(18, 18, 48, 48), r)
-        f = QFont("Zaman Yazi")
+        f = QFont(sistem.yazitipi() or "Zaman Yazi")
         f.setStyleHint(QFont.StyleHint.Monospace)
         f.setPixelSize(16)
         p.setFont(f)
@@ -199,8 +234,8 @@ class Gosterge(QWidget):
         p.drawText(QRect(82, 12, self.EN - 96, 26), Qt.AlignmentFlag.AlignVCenter, yazi)
         p.fillRect(82, 44, 236, 22, QColor("#000000"))
         p.fillRect(84, 46, 232, 18, QColor("#ffffff"))
-        for i in range(min(20, round(y / 5))):
-            p.fillRect(86 + i * 11 + i // 2, 48, 9, 14, QColor(vurgu))
+        for i in range(min(20, math.ceil(y / 5))):  # %1'de de bir kutu dolu; %100'ün üstü kırmızı
+            p.fillRect(86 + i * 11 + i // 2, 48, 9, 14, QColor("#c00000" if y > 100 + i * 5 else vurgu))
 
 
 # ------------------------------------------------------------------ grup pencerelerinin yeri

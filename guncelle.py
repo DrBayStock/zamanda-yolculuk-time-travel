@@ -11,6 +11,7 @@ import shutil
 import time
 from pathlib import Path
 
+import genel
 import paket
 from sistem import VERI, calistir
 
@@ -24,6 +25,9 @@ AYNI = "ZAMANDA-AYNI"  # komut hatasız bitti ama hiçbir paket değişmedi
 def bak(_=None):
     """Bekleyen güncellemeler. İlk bakışta paket listeleri indiği için uzun sürebilir."""
     s, hata = [], []
+    v = genel.surum_yeni()
+    if v:
+        s.append({"tur": "biz", "ad": "Zamanda Yolculuk", "aciklama": "", "surum": v, "boy": 0, "yeniden": False})
     l, h = paket.bekleyen()
     s += [{"tur": "dnf"} | q for q in l]  # "dnf": arayüzde sistem paketleri, hangi yönetici olursa olsun
     if h:

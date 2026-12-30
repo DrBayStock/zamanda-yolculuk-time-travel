@@ -224,6 +224,11 @@ def tus_komut(t):
     return a
 
 
+def sil_yaz_komut(n, t):
+    """Önce n harf siler, sonra yazar: birleşen harfler (Korece hece, Vietnamca ton) için tek komut."""
+    return ["wtype", "-k", "Shift_L", *["-k", "BackSpace"] * max(0, min(4, int(n))), *(["--", str(t)[:40]] if t else [])]
+
+
 def yaz_komut(t):
     return ["wtype", "-d", "8", "-k", "Shift_L", "--", str(t)[:5000]]
 

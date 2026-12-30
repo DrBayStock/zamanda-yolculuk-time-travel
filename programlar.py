@@ -157,7 +157,7 @@ def tara(yerler=None, dil=None):
                 continue
             sonuc[kimlik] = {"id": kimlik, "ad": yerel(b, "Name", dil)[:60],
                              "aciklama": yerel(b, "Comment", dil)[:200],
-                             "grup": grupla(kimlik, b), "ikon": b.get("Icon", ""),
+                             "grup": grupla(kimlik, b), "oyun": "Game" in b.get("Categories", "").split(";"), "ikon": b.get("Icon", ""),
                              "yol": str(yol), "sinif": b.get("StartupWMClass", ""),
                              "masa": ozel_masaustu(b), "pencere": pencere_adi(b.get("Exec", ""))}
             ikiz.setdefault(b.get("Exec") or kimlik, []).append((kimlik, bool(b.get("NotShowIn"))))

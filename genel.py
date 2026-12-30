@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import urllib.request
 import zipfile
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -520,6 +521,42 @@ def surum_kur(yol):
     return {}
 
 
+DEPO = "DrBayStock/zamanda-yolculuk-time-travel"
+
+
+def _sayi(v):
+    return tuple(map(int, v.split("."))) if v else ()
+
+
+def surum_yeni():
+    """GitHub'daki sürüm buradakinden yeniyse onu, değilse boş döndürür."""
+    try:
+        with urllib.request.urlopen(f"https://raw.githubusercontent.com/{DEPO}/main/zaman.py", timeout=15) as c:
+            v = surum_oku(c.read(3_000_000).decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return ""
+    return v if _sayi(v) > _sayi(surum_oku((BURASI / "zaman.py").read_text(encoding="utf-8"))) else ""
+
+
+@dene
+def surum_net(_=None):
+    """Yeni sürümü GitHub sayfamızdan indirip kurar; eskisi saklanır, yönetici onayı istenir."""
+    v = surum_yeni()
+    if not v:
+        return {"surum": ""}
+    with tempfile.TemporaryDirectory(prefix="zamanda-") as t:
+        y = Path(t) / "yeni.zip"
+        try:
+            with urllib.request.urlopen(f"https://codeload.github.com/{DEPO}/zip/refs/heads/main", timeout=60) as c, open(y, "wb") as f:
+                shutil.copyfileobj(c, f)
+        except (OSError, ValueError):
+            raise Hata("İnternete ulaşılamadı.")
+        if _sayi(paket_bak(y)[0]) < _sayi(v):
+            raise Hata("Paketin içi beklenen gibi değil.")
+        k = surum_kur(str(y))
+    return k if k.get("hata") else {"surum": v}
+
+
 @dene
 def surum_eski(_=None):
     l = sorted(ESKI.glob("*.zip"), key=lambda y: -y.stat().st_mtime) if ESKI.is_dir() else []
@@ -528,4 +565,4 @@ def surum_eski(_=None):
 
 ISLER = {"d_onizle": onizle, "d_ag_bagla": ag_bagla, "d_ag_ara": ag_ara, "d_hesaplar": hesaplar,
          "d_hesap_ekle": hesap_ekle, "d_hesap_yap": hesap_yap, "d_surum_paket": surum_paket,
-         "d_surum_bak": surum_bak, "d_surum_kur": surum_kur, "d_surum_eski": surum_eski}
+         "d_surum_bak": surum_bak, "d_surum_kur": surum_kur, "d_surum_net": surum_net, "d_surum_eski": surum_eski}
