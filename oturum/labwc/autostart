@@ -34,7 +34,9 @@ ayar="${XDG_CONFIG_HOME:-$HOME/.config}"
 onay="${XDG_DATA_HOME:-$HOME/.local/share}/zamanda-yolculuk/onay"
 mkdir -p "$onay" && printf '[Sounds]\nTheme=ZamandaYolculuk\nEnable=true\n' > "$onay/kdeglobals"
 for k in Kvantum fontconfig; do [ -e "$ayar/$k" ] && ln -sfn "$ayar/$k" "$onay/$k"; done
-p=$(bash "$ZAMAN_YOL/oturum/onay-bul.sh") &&
-    XDG_CONFIG_HOME="$onay" XDG_CONFIG_DIRS="$ayar:${XDG_CONFIG_DIRS:-/etc/xdg}" "$p" &
+# önce kendi 3.1 penceremiz; o açılamazsa bilgisayardaki
+(/usr/bin/python3 "$ZAMAN_YOL/oturum/onay.py" ||
+    { p=$(bash "$ZAMAN_YOL/oturum/onay-bul.sh") &&
+      XDG_CONFIG_HOME="$onay" XDG_CONFIG_DIRS="$ayar:${XDG_CONFIG_DIRS:-/etc/xdg}" exec "$p"; }) &
 
 # kilit, uyku ve ekran kapanması masaüstünden yönetilir (sistem.py, bekleme)
