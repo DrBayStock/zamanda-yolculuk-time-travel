@@ -15,6 +15,7 @@ from pathlib import Path
 BURASI = Path(__file__).resolve().parent
 sys.path.insert(0, str(BURASI.parent))
 from dil import t  # noqa: E402
+from sistem import yazitipi  # noqa: E402
 VERI = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "zamanda-yolculuk"
 
 
@@ -91,11 +92,33 @@ def renkler():
     return ["#000000", "#ffffff", "#c0c0c0", "#000080"]
 
 
+def govde(t):
+    """Pencere gövdesi: 3.1 grisi ya da seçilen renk takımının tonu (sayfadaki takimr ile aynı)."""
+    kagit, zemin, vurgu = t[1:]
+    if zemin == "#c0c0c0":
+        return zemin
+    a, o = (vurgu, .3) if zemin == kagit else (zemin, .36)
+    r = [round(int(a[i:i + 2], 16) * o + int(kagit[i:i + 2], 16) * (1 - o)) for i in (1, 3, 5)]
+    if r[0] * .299 + r[1] * .587 + r[2] * .114 < 110:  # yazılar siyah: koyu takımda gri kalır
+        return "#c0c0c0"
+    return "#%02x%02x%02x" % tuple(r)
+
+
+def yazili(css):
+    """Seçilen yazı tipleri: pencere sistemin, saat kendi yazı tipini kullanır."""
+    y, c = yazitipi(), yazitipi("saat")
+    css = css.replace('"Zaman Baslik", "Pixelify Sans", sans-serif; font-weight: bold; font-size: 24px', f'"{c or "Zaman Baslik"}", sans-serif; font-weight: bold; font-size: 24px')
+    if y:
+        css = css.replace('"Zaman Yazi", ', f'"{y}", ', 1).replace('"Zaman Baslik", "Pixelify Sans"', f'"{y}"', 1)
+    return css
+
+
 def stil(murekkep, kagit, zemin, vurgu):
+    gri = govde([murekkep, kagit, zemin, vurgu])
     acik = sum(int(vurgu[i:i + 2], 16) * k for i, k in ((1, .299), (3, .587), (5, .114))) > 150
     return f"""* {{ all: unset; font-family: "Zaman Yazi", "DM Mono", monospace; font-size: 15px; color: {murekkep}; }}
 window, window.background {{ background-color: {zemin}; }}
-#pencere {{ background-color: #c0c0c0; border: 2px solid {murekkep};
+#pencere {{ background-color: {gri}; border: 2px solid {murekkep};
     box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080; padding: 4px; }}
 #baslik {{ background-color: {vurgu}; color: {"#000000" if acik else "#ffffff"}; padding: 5px 12px;
     font-family: "Zaman Baslik", "Pixelify Sans", sans-serif; font-weight: bold; font-size: 19px; }}
@@ -106,7 +129,7 @@ entry {{ background-color: #ffffff; color: #000000; border: 2px solid #000000; p
 entry selection {{ background-color: {vurgu}; color: #ffffff; }}
 #kullanici {{ background-color: #ffffff; }}
 #input-field:disabled {{ background-color: #dfdfdf; }}
-button {{ background-color: #c0c0c0; border: 2px solid #000000; padding: 6px 14px;
+button {{ background-color: {gri}; border: 2px solid #000000; padding: 6px 14px;
     box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080; }}
 button:focus {{ outline: 1px dotted #000000; outline-offset: -7px; }}
 button:active {{ box-shadow: inset 2px 2px #808080; }}
@@ -125,7 +148,7 @@ def main():
     d = VERI / "kilitekran"
     d.mkdir(parents=True, exist_ok=True)
     k = pwd.getpwuid(os.getuid()).pw_name
-    for ad, m in (("duzen.ui", duzen(k)), ("stil.css", stil(*renkler()))):
+    for ad, m in (("duzen.ui", duzen(k)), ("stil.css", yazili(stil(*renkler())))):
         g = d / (ad + ".yeni")
         g.write_text(m, encoding="utf-8")
         g.replace(d / ad)

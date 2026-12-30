@@ -58,8 +58,8 @@
     <keybind key="W-A-Down"><action name="ZoomOut"/></keybind>
     <keybind key="W-k"><action name="Execute" command="gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Klavye"/></keybind>
     <keybind key="W-f"><action name="Execute" command="gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Ara"/></keybind>
-    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus ses+ || wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+'"/></keybind>
-    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus ses- || wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-'"/></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus ses+ || wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%+'"/></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus ses- || wpctl set-volume @DEFAULT_AUDIO_SINK@ 1%-'"/></keybind>
     <keybind key="XF86AudioMute"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus sessiz || wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle'"/></keybind>
     <keybind key="XF86AudioMicMute"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus mik || wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle'"/></keybind>
     <keybind key="XF86MonBrightnessUp"><action name="Execute" command="sh -c 'gdbus call --session -d tr.zamanda.Masaustu -o / -m tr.zamanda.Masaustu.Tus isik+ || python3 &quot;$ZAMAN_YOL/oturum/isik.py&quot; +10'"/></keybind>
@@ -71,6 +71,11 @@
     <default/>
     <!-- 3.1'deki gibi: sol üstteki kutuya çift tıklayınca pencere kapanır -->
     <doubleClickTime>350</doubleClickTime>
+    <!-- tıklanan pencere, düğme bırakılınca öne gelir: tutup sürüklerken arkadaki dosyayı alacağın pencereyi örtmesin -->
+    <context name="Client">
+      <mousebind button="Left" action="Press"><action name="Focus"/></mousebind>
+      <mousebind button="Left" action="Click"><action name="Raise"/></mousebind>
+    </context>
     <context name="WindowMenu">
       <mousebind button="Left" action="Click"><action name="Execute" command="sh -c 'sh &quot;$ZAMAN_YOL/oturum/kutu.sh&quot;'"/></mousebind>
       <mousebind button="Left" action="DoubleClick"><action name="Execute" command="sh -c 'sh &quot;$ZAMAN_YOL/oturum/kutu.sh&quot; cift'"/><action name="Close"/></mousebind>
@@ -86,6 +91,8 @@
     <!-- soru ve uyarı kutuları: ortada ve en önde -->
     <windowRule identifier="zamanda-yolculuk" title="*⁡"><action name="AutoPlace" policy="center"/><action name="ToggleAlwaysOnTop"/></windowRule>
     <windowRule identifier="zamanda-yolculuk" title="Ekran Koruyucu" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes"><action name="ToggleAlwaysOnTop"/></windowRule>
+    <!-- şifre sorulurken ekranı karartan perde -->
+    <windowRule identifier="zamanda-yolculuk" title="Karartma*" serverDecoration="no" skipWindowSwitcher="yes"><action name="ToggleAlwaysOnTop"/></windowRule>
     <!--YER-->
     <!-- ikinci ekranın masaüstü ve ekran klavyesi -->
     <windowRule identifier="zamanda-yolculuk" title="Zamanda Yolculuk, ekran *" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes" fixedPosition="yes">

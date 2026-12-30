@@ -13,7 +13,7 @@ Linux için Windows 3.1 havasında, sıfırdan yapılmış yeni bir masaüstü.
 [English](README.md) · **Türkçe**
 
 ![Lisans](https://img.shields.io/badge/lisans-GPL--3.0-000080)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.17-008080)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-3.0-008080)
 ![Denendi](https://img.shields.io/badge/denendi-Fedora%2045-808080)
 
 ![Programlar açıkken Zamanda Yolculuk](resim/programlar-tr.png)
@@ -40,6 +40,8 @@ Bilgisayarınızda kurulu programlar da kendi simgeleriyle buraya gelir.
 | Denetim Masası | Wi-Fi, Bluetooth, VPN, ikinci ekran |
 | Kum saati ve bip sesi | Flatpak ve sistem güncellemeleri |
 | Şifre penceresi | Kilit ekranı, tepsi simgeleri, çoklu masaüstü |
+| Ses düğmesi | %1'er değişen, %200'e kadar açılan ses (100'ün üstünde uyarır) |
+| Tek klavye | İkinci klavye düzeni, birçok dilde ekran klavyesi |
 
 ## Kutudan programlarıyla çıkar
 
@@ -48,13 +50,43 @@ Bilgisayarınızda kurulu programlar da kendi simgeleriyle buraya gelir.
 - **Dosya Yöneticisi, Uçbirim, Notlar, Takvim, Saat, Hesap makinesi**
 - **Müzik Çalar, Video Oynatıcı, İnternet Radyosu, Ses Kaydedici**
 - **Ekran Görüntüsü:** resim ve video
-- **Yedekleme, Disk Yöneticisi, Güncellemeler**
+- **Yedekleme, Disk Yöneticisi, Güncellemeler, Program Ekle ve Kaldır**
 
 ## Ve elbette oyunlar
 
 ![Solitaire, Mayın tarlası, Yılan ve Piyano](resim/oyunlar-tr.png)
 
 Solitaire. Mayın tarlası. Yılan. Bir de piyano. Öğle arası hiç bitmesin diye.
+
+## Bu masaüstünde birileri yaşıyor
+
+![Masaüstündeki hayvanlar: sohbet penceresi, sahiplenme penceresi ve selam veren aile](resim/hayvanlar-tr.png)
+
+Gece ile Pamuk adında iki kedi pencerelerinin arasında dolaşır. Açmak için: Donatılar, Evcil hayvanlar.
+
+- **208 hayvan:** kediden kangala, penguenden balinaya, böceklerden dinozorlara. Birçoğunun cinsleri ve türleri de var
+- **Yaşarlar:** acıkır, susar, uykuları gelir, yumakla oynar, zamanla sana alışırlar
+- **Aileleri var:** eşlerini ve dört yavrularını çağırabilirsin, yavrular büyür
+- **Sohbet:** sağ tık, "Sohbet et". Kendilerini anlatır, senin için program açar, fıkra anlatırlar. Hepsi bilgisayarında çalışır
+- **Kıyafet ve takı:** şapka, takım elbise, elbise, gözlük, üniforma. Her biri olması gereken yere takılır
+- **Selam:** üniformalı hayvanlar komutla ve marşla birlikte asker selamı verir
+
+![208 hayvanın hepsi](resim/turler.png)
+
+Sen açana kadar kapalıdırlar.
+
+## Oyun Modu, koltuktan oynamak için
+
+![Oyun Modu](resim/oyunmodu-tr.png)
+
+Bütün ekranı kaplayan, oyun koluna göre yapılmış oyun ekranı. Resimdeki oyunlar örnektir.
+
+- Steam, Lutris, Heroic (Epic, GOG), Bottles, itch ve Prism Launcher oyunlarını tek kütüphanede toplar
+- Gereken mağazayı tek tıkla kurar
+- Baştan sona oyun koluyla çalışır: imleç, ekran klavyesi ve tema seçimi de dahil
+- Kendi temaları, sesleri ve favorileri var
+
+Denetim Masası'ndan ya da masaüstüne sağ tıklayıp açılır. Sen açana kadar kapalıdır.
 
 ## 1992'de karanlık tema yoktu. Şimdi var.
 
@@ -65,7 +97,11 @@ Her programa başka bir renk de verebilirsiniz.
 
 ## 71 dil
 
+![Karşılama ekranı dilini sorar](resim/diller-tr.png)
+
 **71 dilin hepsi tam:** Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, Portekizce, İtalyanca, Felemenkçe, Lehçe, Rusça, Ukraynaca, Azerbaycan Türkçesi, İsveççe, Norveççe, Danca, Fince, Estonca, Çekçe, Slovakça, Macarca, Romence, Hırvatça, Boşnakça, Sırpça, Slovence, Makedonca, Bulgarca, Yunanca, Litvanca, Letonca, Katalanca, Galiçyaca, Afrikanca, Özbekçe, Kazakça, Kırgızca, Farsça, İbranice, Belarusça, İzlandaca, Baskça, Galce, İrlandaca, Svahili, Hintçe, Urduca, Marathi, Nepalce, Gürcüce, Ermenice, Moğolca, Bengalce, Guceratça, Pencapça, Tamilce, Teluguca, Malayalamca, Seylanca, Tayca, Laoca, Kmerce, Amharca, Zuluca, Vietnamca, Filipince, Endonezce, Malayca, Arapça, Çince, Japonca ve Korece.
+
+Hayvanlar da bu dilleri konuşur: sohbet ve 208 hayvanın tanıtımı bütün dillerde var. Cinslerin tanıtımları şimdilik yalnız Türkçe ve İngilizce.
 
 Çevirileri henüz o dili ana dili olarak konuşan biri kontrol etmedi, düzeltme gönderirseniz seviniriz.
 
@@ -167,9 +203,9 @@ Yedekler "Yedek geçmişi"nde durur. Disk bozulmasına karşı arada "Dışa akt
 
 Denetim Masası, Açılış ekranı: kendi resmin, videon ve sesin.
 
-## Program kaldırma
+## Program Ekle ve Kaldır
 
-Kurulu programa sağ tık, "Bilgisayardan kaldır…". Sistem parolanı sorar. Sistemin parçası olanlar
+Denetim Masası'nda bütün kurulu programlar durur. Kurulu programa sağ tık, "Bilgisayardan kaldır…". Sistem parolanı sorar. Sistemin parçası olanlar
 ve başka programların ihtiyaç duydukları kaldırılmaz.
 
 ## Dosya Yöneticisi
@@ -243,6 +279,8 @@ yazılır. İnternete gitmez. İstemezsen `oturum/labwc/autostart` içindeki tan
 - `gunluk.py` mikrofon, Bluetooth, arama, makro
 - `yeni.py` ağ, saat, varsayılanlar, program kaldırma, ekran videosu, kurlar, radyo
 - `guncelle.py` güncellemeler, `bicim.py` bellek biçimlendirme
+- `oyunlar.py`, `magazalar.py`, `kol.py` Oyun Modu, mağazalar ve oyun kolu
+- `kediust.py`, `katman.py` hayvanların pencerelerin üstünde gezmesi
 - `ucbirim.py` gerçek uçbirim, `tepsi.py` tepsi simgeleri
 - `oturum/` giriş, tuşlar (`labwc/rc.xml`) ve pencere çerçevesi
 - `arayuz/` arayüz ve yazı tipleri (Pixelify Sans ve DM Mono, SIL Open Font License),
@@ -251,6 +289,10 @@ yazılır. İnternete gitmez. İstemezsen `oturum/labwc/autostart` içindeki tan
 ## Lisans
 
 Program GPL-3.0 ile dağıtılır (`LICENSE`). Yazı tiplerinin ve xterm.js'in lisansları kendi klasörlerindedir.
+
+Yazılarda ve verilerde yararlanılan kaynaklar: Unicode CLDR (emoji adları, alfabeler), Wikidata, GBIF, IUCN, AnAge ve
+EltonTraits (hayvan bilgileri), xkeyboard-config (klavye düzenleri), jieba, pypinyin, OpenCC ve IPADIC (Çince ve
+Japonca yazma). Radyo listesi radio-browser.info'dan, döviz kurları Merkez Bankası'ndan gelir.
 
 Bu proje Microsoft ile bağlantılı değildir. Windows, Microsoft'un tescilli markasıdır. Simgeler ve sesler
 bu proje için yapıldı, Microsoft'un dosyaları kullanılmadı.

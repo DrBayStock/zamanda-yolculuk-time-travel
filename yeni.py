@@ -3,7 +3,6 @@
 program kaldırma, ekran görüntüsü ve videosu, ses çevirme, döviz kurları, radyo listesi."""
 import base64
 import json
-import os
 import re
 import shlex
 import shutil
@@ -15,6 +14,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import magazalar
 import paket
 import programlar
 import sistem
@@ -208,9 +208,14 @@ def varsayilan_yap(a):
 
 
 # ------------------------------------------------------------------ program kaldırma
-KORU = re.compile(r"(plasma|kde|kf6|kwin|sddm|dolphin|konsole|systemsettings|discover|polkit|fedora|"
-                  r"dnf|rpm|apt|dpkg|pacman|zypper|flatpak|ubuntu|mint|linux|systemd|cinnamon|xfce4|mate-|gnome-session|gnome-shell|labwc|sway|python3|NetworkManager|firewall|"
-                  r"selinux|setroubleshoot|xorg|wayland)", re.I)
+# Tam ad ya da "ad-…" olarak eşleşir; yalnız aynı harflerle başlayan programlar (kdenlive, dolphin-emu…) kaldırılabilir
+KORU = re.compile(r"(plasma([-_.].*|\d.*)?|libplasma.*|kdeplasma.*|kde-(settings|cli|filesystem|gtk|plasma|config|standard|full|baseapps|runtime|inotify)\b.*|"
+                  r"kde(d|su)\d*|kf[56]-.*|kwin([-_].*|\d.*)?|kscreen.*|kinfocenter|kmenuedit|sddm(-.*)?|dolphin|konsole\d*|systemsettings|"
+                  r"discover|polkit.*|fedora-.*|(dnf|rpm|apt|dpkg|zypper|flatpak)(\d*|\d*-.*)|dnfdragora.*|pacman(-.*)?|ubuntu-.*|mint.*|"
+                  r"linux(\d+|-.*)?|kernel.*|systemd.*|cinnamon.*|xfce4-(session|panel|settings|appfinder|power-manager)|xfdesktop\d*|xfwm4|thunar|"
+                  r"mate-(session|panel|desktop|control|settings|menus).*|gnome-(session|shell|settings-daemon|control-center).*|nautilus|"
+                  r"labwc|sway|python3([.]\d+)?(-libs)?|NetworkManager.*|network-manager.*|firewall.*|selinux.*|setroubleshoot.*|"
+                  r"xorg.*|xserver.*|xwayland.*|wayland.*|xdg-desktop-portal.*)", re.I)
 
 
 def kaldir_bul(kimlik):
@@ -223,13 +228,15 @@ def kaldir_bul(kimlik):
         if not KIMLIK.fullmatch(kimlik):
             return None, "", "", "Geçersiz program adı."
         return "flatpak", kimlik, "--user" if y.is_relative_to(Path.home()) else "--system", ""
+    if magazalar.bizim(y):  # Oyun Modu, Mağazalar bölümünden kurulan
+        return "platform", magazalar.bizim(y), "", ""
     if y.is_relative_to(Path.home()):
         return None, "", "", "Bu program paketle kurulmamış (Wine, Steam ya da elle eklenmiş olabilir). " \
                              "Kendi kaldırıcısıyla kaldırman gerekir."
     ad = paket.kimin(y)
     if not KIMLIK.fullmatch(ad):
         return None, "", "", "Bu programın hangi paketle geldiği bulunamadı."
-    if KORU.match(ad):
+    if KORU.fullmatch(ad):
         return None, "", "", f"“{ad}” sistemin parçası, buradan kaldırılamaz."
     if not paket.kaldir_komut(ad):
         return None, "", "", "Bu Linux’ta program kaldırmayı bilmiyorum, onun kendi aracını kullan."
@@ -242,6 +249,8 @@ def kaldir_bul(kimlik):
 
 def kaldir_bak(kimlik):
     t, ad, _, h = kaldir_bul(kimlik)
+    if t == "platform":
+        return {"aciklama": magazalar.DOGRUDAN.get(ad, "AppImage")}
     return {"hata": h} if h else {"aciklama": f"{'Flatpak' if t == 'flatpak' else 'Paket'}: {ad}"}
 
 
@@ -249,6 +258,8 @@ def kaldir(kimlik):
     t, ad, ek, h = kaldir_bul(kimlik)
     if h:
         return h
+    if t == "platform":
+        return magazalar.kaldir(ad)
     if t == "flatpak":
         k, c, h = calistir("flatpak", "uninstall", "-y", "--noninteractive", ek, ad, sure=300)
     else:

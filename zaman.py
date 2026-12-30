@@ -7,6 +7,7 @@ Olduğu gibi çalıştırılırsa şimdiki masaüstünde normal bir pencere olur
 ayarlarına dokunmaz.
 Kendi kayıtları: ~/.local/share/zamanda-yolculuk
 """
+import atexit
 import base64
 import json
 import os
@@ -24,18 +25,23 @@ import time
 from pathlib import Path
 
 ILK_ORTAM = dict(os.environ)  # açılan programlara bizim ayarlarımız geçmesin
+SIFIRDAN = "--sifirdan" in sys.argv[1:]  # yeni kurulmuş gibi açılır; ayarlar geçici klasörde durur, kapanınca silinir
+if SIFIRDAN:
+    os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="zamanda-sifir-")
+    atexit.register(shutil.rmtree, os.environ["XDG_DATA_HOME"], True)
 
 try:
     from PyQt6.QtCore import (QBuffer, QByteArray, QEvent, QFile, QFileSystemWatcher, QIODevice, QLockFile, QMimeDatabase, QObject,
     QPoint, QProcess, QRunnable, QStandardPaths, QThreadPool, QTimer, QUrl, QUrlQuery, Qt,
     pyqtClassInfo, pyqtSignal, pyqtSlot)
     from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-    from PyQt6.QtGui import QColor, QIcon, QImage, QImageReader, QKeySequence, QShortcut
+    from PyQt6.QtGui import QCursor, QColor, QIcon, QImage, QImageReader, QKeySequence, QPixmap, QShortcut
     from PyQt6.QtWebChannel import QWebChannel
     from PyQt6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineScript,
                                        QWebEngineSettings)
     from PyQt6.QtWebEngineWidgets import QWebEngineView
-    from PyQt6.QtWidgets import (QApplication, QFileDialog, QMainWindow, QMenu, QMessageBox, QStyleFactory)
+    from PyQt6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
+                                 QStackedLayout, QStyleFactory, QWidget)
 except ImportError as h:
     print("Eksik paket var:", h)
     import paket
@@ -49,17 +55,22 @@ import ekler
 import genel
 import guncelle
 import gunluk
+import kediust
+import kol
+import magazalar
+import surukle
 import masaustu
+import oyunlar
 import pencereler
 import programlar
 import sistem
 import ucbirim
 import yeni
 
-SURUM = "1.17.1"
+SURUM = "3.0.10"
 ACILIS = secrets.token_hex(8)  # her açılışta değişir: "Seçimimi hatırla" kapatınca unutulsun
 BASLIK = "Zamanda Yolculuk (Time Travel)"
-OTURUM = "--oturum" in sys.argv[1:]
+OTURUM = "--oturum" in sys.argv[1:] and not SIFIRDAN
 BURASI = Path(__file__).resolve().parent
 SAYFA = BURASI / "arayuz" / "index.html"
 KIMLIK = "zamanda-yolculuk"
@@ -518,13 +529,25 @@ class Kopru(QObject):
     acilanlar = pyqtSignal(object)
     simge = pyqtSignal(int, int, int, int)
     yap = pyqtSignal(str)
+    kolTus = pyqtSignal(str)
+    kurBitti = pyqtSignal()
     ucCikti = pyqtSignal(int, str)
     ucBitti = pyqtSignal(int, int)
 
     def __init__(self, pencere):
         super().__init__(pencere)
         self.p = pencere
-        self.prog = programlar.tara()
+        self.prog, self.oyun = programlar.tara(), {}
+        self.kol, self.oyun_modu = kol.Kol(), False
+        self.kolTus.connect(self.kol_tusu)
+        self.magaza = magazalar.Kurucu(self.kurBitti.emit)
+        self.kurBitti.connect(self.yeniden_tara)
+        if not SIFIRDAN:
+            self.mag_say = QTimer(self, interval=1800000, timeout=self.platform_guncelle)
+            self.mag_say.start()
+            QTimer.singleShot(180000, self.platform_guncelle)
+        self.kol.tus = self.kolTus.emit
+        self.kol_ayar()
         self.ikon = {}
         self.surecler = []
         self.isler = QThreadPool(self)
@@ -552,6 +575,8 @@ class Kopru(QObject):
         on = next((q for q in l if q["onde"]), None)
         if on and on["ad"] != "Ekran Klavyesi":
             self.yazilan = on["no"]
+        self.kol_durum(on)
+        self.kol.klavye = bool(self.ekran_klavyesi())
         l = [q for q in l if not bizim(q)]
         for q in l:
             q["ad"], q["prog"] = q["ad"][:200], self.program_bul(q["app"])
@@ -562,6 +587,46 @@ class Kopru(QObject):
             self.pencere.emit(json.dumps(l))
         except RuntimeError:
             pass
+
+    def kol_durum(self, on):
+        """Öndeki pencere oyunsa kolun çubuğu imleci oynatmaz."""
+        a = on["app"] if on and on["app"] != KIMLIK else ""
+        p = self.prog.get(self.program_bul(a)) if a else None
+        self.kol.oyunda = bool(a) and (a.startswith(("steam_app_", "gamescope")) or a in {q.get("pencere") for q in self.oyun.values()}
+                                       or (bool(p.get("oyun")) if p else on["tam"]))
+        self.kol.kay = not (on and on["app"] == KIMLIK and any(w.uygulama == "oyunm" and (w.windowTitle() == on["ad"] or w.isActiveWindow()) for w in list(self.p.tekler.values())))
+
+    def ekran_klavyesi(self):
+        return next((w for w in list(self.p.tekler.values()) if w.uygulama == "ekl" and not getattr(w, "bitti", False)), None)
+
+    def platform_guncelle(self):
+        """Oyun Modu'ndan kurulan platformlar günde bir kendiliğinden güncellenir; oyun oynanırken beklenir."""
+        if not self.kol.oyunda and self.magaza.zamani():
+            self.magaza.guncelle()
+
+    def kol_tusu(self, t):
+        """Oyun ekranı dışında kolun düğmesi: Y klavyeyi açar, açıkken düğmeler klavyenindir."""
+        w = self.ekran_klavyesi()
+        if not w:
+            if t == "y":
+                self.p.tek_ac("ekl")
+        elif t == "b":
+            w.close()
+        else:
+            w.sayfa.runJavaScript(f"window.eklkol?.({json.dumps(t)})")
+
+    def kol_mod(self, a):
+        self.oyun_modu = a is True
+        self.kol_ayar()
+
+    def kol_ayar(self, a=None):
+        y = {"fare": "touch", "hiz": 2} | (sistem.oku("kol.json") or {})
+        if a:
+            y = {"fare": "analog" if a.get("fare") == "analog" else "touch", "hiz": a["hiz"] if a.get("hiz") in (1, 2, 3) else 2}
+            sistem.sakla("kol.json", y)
+        if OTURUM:  # oyun modu açık kaldıkça ayar ne olursa olsun çubuk da imleci oynatır
+            self.kol.ayarla(self.oyun_modu or y["fare"] == "analog", y["hiz"])
+        return y | {"kollar": [{"ad": q[1], "dokun": q[2]} for q in kol.kollar()]}
 
     def program_bul(self, app):
         """Pencerenin app_id'sinden programı bulur (ikonu için)."""
@@ -608,6 +673,111 @@ class Kopru(QObject):
             return
         if OTURUM and tur in sistem.OTURUM_ISLER:
             f = sistem.OTURUM_ISLER[tur]
+        elif OTURUM and tur == "masa_bos":  # ayarlar geri yüklendi: açık programlar kapanmaz, küçülür
+            eski = self.p.sayfa.backgroundColor()
+            self.p.sayfa.setBackgroundColor(QColor("#000"))  # sayfa yenilenirken gri görünmesin
+            QTimer.singleShot(8000, lambda: self.p.sayfa.setBackgroundColor(eski))
+            for q in self.pen.liste() if self.pen else ():
+                if not kanatmi(q) and not q["kucuk"] and not bizim(q):
+                    self.pen.yap(q["no"], "kucult")
+            self.cevap.emit(no, "true")
+            return
+        elif tur == "oyunlar":
+            f = self.oyun_liste
+        elif tur == "kol":
+            f = self.kol_ayar
+        elif tur == "kol_mod":
+            f = self.kol_mod
+        elif tur == "platformlar":
+            self.cevap.emit(no, json.dumps(self.magaza.liste(self.prog)))
+            return
+        elif tur == "platform_kur":
+            self.cevap.emit(no, json.dumps(self.magaza.kur(str(a["k"]), str(a.get("yol")))))
+            return
+        elif tur == "prg_durum":
+            self.cevap.emit(no, json.dumps({k: q for k, q in self.magaza.d.items() if k not in magazalar.L}))
+            return
+        elif tur == "prg_liste":
+            self.yeniden_tara()
+            self.cevap.emit(no, json.dumps(self.liste()))
+            return
+        elif tur == "prg_ara":
+            f = lambda q: magazalar.ara(str(q), self.prog)  # noqa: E731
+        elif tur == "platform_temiz":
+            self.cevap.emit(no, json.dumps(self.magaza.temizle(str(a))))
+            return
+        elif tur == "platform_dur":
+            self.cevap.emit(no, json.dumps(self.magaza.dur(str(a))))
+            return
+        elif tur in ("platform_oto", "platform_gun"):
+            self.magaza.ayar(a) if tur == "platform_oto" else self.magaza.guncelle(True)
+            self.cevap.emit(no, "true")
+            return
+        elif tur == "platform_site":
+            self.cevap.emit(no, json.dumps(self.xdg_ac(magazalar.L[a][3]) if a in magazalar.L else "Bulunamadı."))
+            return
+        elif tur == "oyun_ekle":
+            f = self.oyun_ekle
+        elif tur == "oyun_kapak":
+            f = self.oyun_kapak
+        elif tur == "oyun_ac":
+            q = self.oyun.get(str(a))
+            if q and q.get("ekli"):  # son oynama kendi listemizde durur
+                sistem.sakla("oyun_ekli.json", [e | {"son": int(time.time())} if e.get("k") == str(a) else e for e in sistem.oku("oyun_ekli.json") or []])
+            if q and q.get("yol"):
+                k, h = oyunlar.dosya_komut(q["yol"])
+                self.cevap.emit(no, json.dumps(h or self.surec(k, "oyun-" + str(a), yer=str(Path(q["yol"]).parent))))
+                return
+            if q and q.get("prog"):
+                p = self.prog.get(q["prog"])
+                self.cevap.emit(no, json.dumps(self.baslat(p["yol"], p["id"], p["masa"]) if p else "Bulunamadı."))
+                return
+            k = oyunlar.komut(q) if q and (q.get("ac") or q.get("komut")) else None
+            self.cevap.emit(no, json.dumps("Oyun listede yok, kaldırılmış olabilir." if k is None else
+                                           self.surec(k, "oyun-" + str(a)) if k else "Oyunun mağaza programı bulunamadı."))
+            return
+        elif tur == "surukle":
+            w = self.p.tekler.get(a.get("no")) or self.p
+            l = a.get("l") or [str(y) for y in map(masaustu.bul, a.get("masa") or ()) if y]
+            self.cevap.emit(no, json.dumps(self.p.surukle.basla(w.gorunum, l)))
+            return
+        elif tur == "birakilan":
+            m = masaustu.klasor()
+            self.cevap.emit(no, json.dumps({**self.p.surukle.birakilan(), "masa": str(m) if m else ""}))
+            return
+        elif OTURUM and tur == "kedi_ust":
+            h = self.p.hayvanlar2 if a and a.get("ek") else self.p.hayvanlar
+            self.cevap.emit(no, json.dumps(h.al(None if a and a.get("son") else a)))
+            return
+        elif OTURUM and tur == "kedi_oyun":
+            self.cevap.emit(no, json.dumps(self.p.kedi_oyun(a)))
+            return
+        elif OTURUM and tur == "kedi_iki":
+            self.cevap.emit(no, json.dumps(self.p.kedi_iki(a)))
+            return
+        elif OTURUM and tur == "kedi_medya":
+            if a in ("cal", "sonraki", "onceki"):
+                self.isler.start(MedyaIsi(self, a))
+            self.cevap.emit(no, "true")
+            return
+        elif OTURUM and tur == "kapat_cek":
+            self.cevap.emit(no, json.dumps(self.p.kapat_cek()))
+            return
+        elif OTURUM and tur == "kapat_resmi":
+            r, self.p.kapat_resmi = self.p.kapat_resmi, None
+            d = QByteArray()
+            if r:
+                b = QBuffer(d)
+                b.open(QIODevice.OpenModeFlag.WriteOnly)
+                r.save(b, "JPEG", 95)
+            self.cevap.emit(no, json.dumps("data:image/jpeg;base64," + base64.b64encode(d.data()).decode()))
+            return
+        elif OTURUM and tur == "kapat_hazir":
+            for w in self.p.tekler.values():
+                if w.uygulama == "kapat":
+                    w.kapat_goster()
+            self.cevap.emit(no, "true")
+            return
         elif OTURUM and tur == "oturum":
             f = sistem.oturum
         elif OTURUM and tur == "tema":
@@ -696,7 +866,7 @@ class Kopru(QObject):
             self.cevap.emit(no, json.dumps("Bu işlem burada yapılamaz."))
         else:
             self.isler.start(Is(self, no, f, a, tur.startswith("d_")
-                                or tur in yeni.SOZLUK or tur in gunluk.SOZLUK or tur in ("wifi", "bt", "wifi_baglan", "yazici", "ekranlar", "klavye", "duzen", "duzen_degis", "gun_bak", "gun_durum")))
+                                or tur in yeni.SOZLUK or tur in gunluk.SOZLUK or tur in ("wifi", "bt", "wifi_baglan", "yazici", "ekranlar", "klavye", "duzen", "duzen_degis", "gun_bak", "gun_durum", "yazitipleri")))
 
     # ------------------------------------------------------------ makro ve ekran klavyesi
     def makro_no(self, no):
@@ -739,7 +909,7 @@ class Kopru(QObject):
 
     def ekl_tus(self, no, a):
         """Ekran klavyesinin tuşu: önce yazılan pencere öne alınır, sonra tuş ona gönderilir."""
-        k = gunluk.tus_komut(a)
+        k = gunluk.sil_yaz_komut(a.get("sil") or 0, a.get("yaz") or "") if isinstance(a, dict) else gunluk.tus_komut(a)
         if not k:
             self.cevap.emit(no, json.dumps("Bilinmeyen tuş."))
             return
@@ -1262,7 +1432,7 @@ class Kopru(QObject):
             return "gio komutu bulunamadı (glib2 paketi)."
         return self.surec(["gio", "launch", str(yol)], kimlik, ortam)
 
-    def surec(self, k, kimlik, ortam=None):
+    def surec(self, k, kimlik, ortam=None, yer=None):
         """Programı kendi biriminde başlatır; biz kapanınca o kapanmaz."""
         ortam = ortam or ILK_ORTAM
         if shutil.which("systemd-run"):
@@ -1270,7 +1440,7 @@ class Kopru(QObject):
             k = ["systemd-run", "--user", "--scope", "--collect", "--quiet",
                  f"--unit={birim}", "--", *k]
         try:
-            s = subprocess.Popen(k, env=ortam, cwd=Path.home(), start_new_session=True,
+            s = subprocess.Popen(k, env=ortam, cwd=yer or Path.home(), start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
         except OSError as h:
@@ -1280,6 +1450,52 @@ class Kopru(QObject):
             return "Program başlatılamadı." if s.wait(0.25) else ""
         except subprocess.TimeoutExpired:
             return ""
+
+    def oyun_liste(self, *_):
+        """Oyun Modu: kurulu oyunlar ve mağazalar. Yalnız okur."""
+        self.oyun = oyunlar.tara(self.prog, eklenen=sistem.oku("oyun_ekli.json") or [])
+        return [{k: q[k] for k in ("tur", "ad", "kay", "son", "dk")} | {"k": a, "kapak": bool(q["kapak"]), "genis": bool(q.get("genis")), "prog": q.get("prog", ""),
+                                                                    "yuklu": q.get("yuklu", True), "ekli": bool(q.get("ekli"))}
+                for a, q in self.oyun.items()]
+
+    def oyun_ekle(self, a):
+        """Oyun Modu'na elle ekleme ve çıkarma: {prog} / {yol} / {sil}. Yalnız kendi listemiz değişir."""
+        l = [q for q in sistem.oku("oyun_ekli.json") or [] if isinstance(q, dict)]
+        if a.get("sil"):
+            sistem.sakla("oyun_ekli.json", [q for q in l if q.get("k") != a["sil"]])
+            return ""
+        if a.get("prog"):
+            p = self.prog.get(str(a["prog"]))
+            if not p:
+                return "Bulunamadı."
+            y = {"prog": p["id"], "ad": p["ad"]}
+        else:
+            y = Path(str(a.get("yol") or ""))
+            if not y.is_absolute() or not y.is_file():
+                return "Bulunamadı."
+            k, h = oyunlar.dosya_komut(y)
+            if h:
+                return h
+            y = {"yol": str(y), "ad": re.sub(r"[-_.]?(x86_64|amd64|linux)$", "", y.stem, flags=re.I).replace("_", " ") or y.stem}
+        if any(q.get("prog") == y.get("prog") and q.get("yol") == y.get("yol") for q in l):
+            return ""
+        l.append(y | {"k": "ekli-" + secrets.token_hex(6), "son": 0})
+        sistem.sakla("oyun_ekli.json", l[-500:])
+        return ""
+
+    def oyun_kapak(self, a):
+        k, _, genis = str(a).partition("|")
+        q = self.oyun.get(k) or {}
+        y = q.get("genis" if genis else "kapak")
+        r = QImage(y) if y else QImage()
+        if r.isNull():
+            return ""
+        r = r.scaledToWidth(min(400, r.width()), Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_RGB32)
+        d = QByteArray()
+        b = QBuffer(d)
+        b.open(QIODevice.OpenModeFlag.WriteOnly)
+        r.save(b, "JPEG", 85)
+        return "data:image/jpeg;base64," + base64.b64encode(d.data()).decode()
 
     @pyqtSlot(result=str)
     def calisan(self):
@@ -1390,7 +1606,8 @@ class Sayfa(QWebEnginePage):
 class Pencere(QMainWindow):
     def __init__(self, veri):
         super().__init__()
-        self.setWindowTitle(BASLIK)
+        # labwc kuralı BASLIK adını masaüstünün kendisi sayar; pencere içinde açılan arkada kalmasın
+        self.setWindowTitle(BASLIK if OTURUM else dil.t("Zamanda Yolculuk"))
         self.resize(1280, 800)
         self.kopru = Kopru(self)
 
@@ -1401,11 +1618,18 @@ class Pencere(QMainWindow):
 
         self.sayfa = Sayfa(self.profil, self)
         self.sayfa_kur(self.sayfa)
+        self.sayfa.loadStarted.connect(lambda: self.kanatlar.temizle())
+        self.sayfa.setBackgroundColor(QColor("#000080" if OTURUM else "#c0c0c0"))  # yüklenirken beyaz parlamasın
         self.sayfa.fullScreenRequested.connect(self.tam_istek)
         self.kanatlar = Kanatlar(self)
         if OTURUM:
             self.gosterge = ekler.Gosterge(self)
+            self.hayvanlar = kediust.Hayvanlar(self)
+            self.sayfa.loadStarted.connect(self.hayvanlar.kapat)
+            self.hayvanlar2 = kediust.Hayvanlar(self, lambda: next(iter(self.ikinci.values())).screen())
+            self.sayfa.loadStarted.connect(self.hayvanlar2.kapat)
             self.kopru.tusBas.connect(self.gosterge.tus)
+            self.gosterge.sesSor.connect(lambda: self.kopru.yap.emit(json.dumps({"is": "sesuyar"})))
             self.gosterge.geldi.connect(lambda v: v and v[0] == "klavye" and self.kopru.yap.emit(
                 json.dumps({"is": "duzen", "ad": v[2].split(": ", 1)[1]})))
             self.buyume, self.acik_l = ekler.Buyume(self), []
@@ -1414,6 +1638,7 @@ class Pencere(QMainWindow):
             self.sayfa.kanatlar = self.kanatlar
             self.sayfa.settings().setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
         self.tekler, self.tek_no, self.ikinci = {}, 0, {}
+        self.surukle = surukle.Surukle(self)
         if OTURUM:
             self.ekr = QTimer(self, singleShot=True, interval=1500)
             self.ekr.timeout.connect(self.ekranlari_kur)
@@ -1422,6 +1647,7 @@ class Pencere(QMainWindow):
             self.ekr.start(4000)
 
         self.gorunum = QWebEngineView(self)
+        self.surukle.izle(self.gorunum)
         self.gorunum.setPage(self.sayfa)
         self.gorunum.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.setCentralWidget(self.gorunum)
@@ -1471,19 +1697,51 @@ class Pencere(QMainWindow):
                 w.setGeometry(e.geometry())
                 w.showFullScreen()
 
+    def kedi_oyun(self, a):
+        """Evcil hayvanlar oyun ekranında: o pencerenin sayfasına ne çizeceğini söyler. Oyun ekranı kapalıysa False."""
+        w = next((w for w in self.tekler.values() if w.uygulama == "oyunm" and not getattr(w, "bitti", False)), None)
+        if not w:
+            return False
+        if not a.get("sor"):
+            w.sayfa.runJavaScript("window.kdoy&&kdoy(%s)" % json.dumps(a))
+        return True
+
+    def kedi_iki(self, a):
+        """Evcil hayvanlar ikinci ekrandayken: o ekranın sayfasına ne çizeceğini söyler."""
+        w = next(iter(self.ikinci.values()), None)
+        if not w:
+            self.hayvanlar2.kapat()
+            return False
+        if a and a.get("sor"):
+            b, i = self.screen().geometry(), w.screen().geometry()
+            dx, dy = i.center().x() - b.center().x(), i.center().y() - b.center().y()
+            yatay = abs(dx) * (b.height() + i.height()) >= abs(dy) * (b.width() + i.width())
+            return {"w": w.gorunum.width(), "h": w.gorunum.height(),
+                    "yon": ("sag" if dx > 0 else "sol") if yatay else ("alt" if dy > 0 else "ust")}
+        if a and a.get("menu"):
+            w.sayfa.runJavaScript("window.kd2menu&&kd2menu(...%s)" % json.dumps(a["menu"]))
+        else:
+            w.sayfa.runJavaScript("window.kd2&&kd2(%s)" % json.dumps(a))
+        return True
+
     def menu_ac(self, anahtar, o):
         """Sağ tık menüsü: gerçek menü, pencerenin dışına taşabilir."""
         p = o["p"]
         ust = self.tekler.get(int(p[1:])) if p.startswith("t") else self.kanatlar.l.get(int(p[1:])) if p else self
+        if not ust and p == "t0" and self.ikinci:  # öteki ekranların masaüstü: fare hangisindeyse
+            l = list(self.ikinci.values())
+            ust = next((w for w in l if w.screen() is QApplication.screenAt(QCursor.pos())), l[0])
         if not ust:
             return self.kopru.menuSec.emit(anahtar, -1)
+        if ust is self:  # oyun ekranı masaüstünü kaplıyorsa hayvanın menüsü onun önünde açılır
+            ust = next((w for w in self.tekler.values() if w.uygulama == "oyunm" and not getattr(w, "bitti", False)), self)
         try:
             ink, kagit, _, vurgu = json.loads((sistem.VERI / "tema.json").read_text())
         except (OSError, ValueError):
             ink, kagit, vurgu = "#000000", "#ffffff", "#000080"
         ust_yazi = "#000000" if QColor(vurgu).lightness() > 150 else "#ffffff"
         bicim = f"""QMenu{{background:{kagit};color:{ink};border:2px solid {ink};padding:3px;
-            font-family:"Zaman Yazi","DM Mono",monospace;font-size:15px}}
+            font-family:"{sistem.yazitipi() or "Zaman Yazi"}","DM Mono",monospace;font-size:15px}}
             QMenu::item{{padding:7px 26px 7px 14px;background:transparent}}
             QMenu::item:selected{{background:{vurgu};color:{ust_yazi}}}
             QMenu::item:disabled{{color:#8a8a8a;background:transparent}}
@@ -1521,9 +1779,29 @@ class Pencere(QMainWindow):
 
         m.aboutToHide.connect(bitti)
         m.popup(ust.gorunum.mapToGlobal(QPoint(o["x"], o["y"])))
+        self.hayvanlar.ciz()
+
+    def kapat_cek(self):
+        """Kapatma ekranının arkasında duracak görüntü; yalnız bellekte tutulur."""
+        self.kapat_resmi = None
+        try:  # ppm: her grim sürümünde var, sıkıştırmadığı için de hızlı
+            h = subprocess.run(["grim", "-t", "ppm", "-o", self.screen().name(), "-"], env=sistem.ORTAM,
+                               capture_output=True, timeout=4).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+        r = QImage.fromData(h, "PPM")
+        if r.isNull():
+            return False
+        self.kapat_resmi = r
+        return True
 
     def tek_ac(self, uygulama, yol=""):
         """Kendi oturumumuzda bir uygulamayı ayrı, gerçek pencerede açar."""
+        if uygulama == "oyunm" and yol == "kapan":  # mod Denetim Masası'ndan kapatıldı: açık oyun ekranı da kapanır
+            for w in list(self.tekler.values()):
+                if w.uygulama == "oyunm" and not getattr(w, "bitti", False):
+                    w.sayfa.runJavaScript("window.tekarg?.('kapan')")
+            return
         for w in self.tekler.values():
             if uygulama in TEKIL and w.uygulama == uygulama and not getattr(w, "bitti", False) \
                     and (uygulama != "not" or w.yol == yol):
@@ -1533,12 +1811,48 @@ class Pencere(QMainWindow):
                         self.kopru.pen.yap(q["no"], "ac")
                 w.activateWindow()
                 return
+        if uygulama == "oyunm" and yol == "on":  # yalnız açıksa öne gelir
+            return
         self.tek_no += 1
         w = TekPencere(self, self.tek_no, uygulama, yol)
         self.tekler[self.tek_no] = w
-        if uygulama == "koru":
+        if uygulama == "kapat":  # sayfa hazır olana dek ekranın görüntüsü durur, geçiş belli olmaz
             w.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-            w.setStyleSheet("background:#000")
+            w.takeCentralWidget()
+            c, r = QWidget(), QLabel()
+            y = QStackedLayout(c)
+            y.setStackingMode(QStackedLayout.StackingMode.StackAll)
+            r.setPixmap(QPixmap.fromImage(self.kapat_resmi or QImage()))
+            r.setScaledContents(True)
+            r.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+            y.addWidget(r)
+            y.addWidget(w.gorunum)
+            y.setCurrentWidget(r)  # sayfa görüntünün altında hazırlanır
+            w.yigin = y
+            w.setScreen(self.screen())
+            w.setCentralWidget(c)
+            w.showFullScreen()
+            QTimer.singleShot(8000, w.kapat_goster)  # sayfa takılırsa ekran donuk kalmasın
+            return
+        if uygulama in ("koru", "karsila", "oyunm"):  # bütün ekranı kaplar
+            w.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+            renk = "#000080" if yol == "sor" else "#101038"
+            if uygulama == "oyunm":
+                w.sayfa.setBackgroundColor(QColor(renk))  # yüklenirken gri görünmesin
+            w.setStyleSheet({"karsila": "background:#000080", "oyunm": "background:" + renk}.get(uygulama) or "background:#000")
+            if uygulama == "oyunm" and len(QApplication.screens()) > 1:
+                # tam ekran, pencerenin durduğu ekranda olur: önce ana ekrana konur, sonra büyür
+                g = self.screen().geometry()
+                sistem.YERLER[w.windowTitle()] = (g.x() + 40, g.y() + 40)
+                sistem.labwc_yaz()
+                sistem.calistir("labwc", "--reconfigure")
+                w.resize(g.width() - 80, g.height() - 80)
+                u = w.sayfa.requestedUrl()
+                w.sayfa.triggerAction(QWebEnginePage.WebAction.Stop)
+                QTimer.singleShot(150, w.show)
+                QTimer.singleShot(400, w.showFullScreen)
+                QTimer.singleShot(500, lambda: w.sayfa.load(u))  # sayfa, pencerenin boyu belli olunca kurulur
+                return
             w.showFullScreen()
             return
         w.show()
@@ -1547,7 +1861,7 @@ class Pencere(QMainWindow):
         d = QFile(":/qtwebchannel/qwebchannel.js")
         d.open(QIODevice.OpenModeFlag.ReadOnly)
         kanal_js = bytes(d.readAll()).decode()
-        zaman = json.dumps({"surum": SURUM, "sisdil": dil.sistem_dili(), "acilis": ACILIS, "ilk": ilk_acilis(),
+        zaman = json.dumps({"surum": SURUM, "sisdil": dil.sistem_dili(), "dilsec": dil.secilen(), "acilis": ACILIS, "ilk": ilk_acilis(),
                             "ad": platform.node().split(".")[0] or "zaman",
                             "oturum": OTURUM, "bilgi": bilgi(), "prog": self.kopru.liste(),
                             "masa": self.kopru.masa(), "masaYol": str(masaustu.klasor() or Path.home())})
@@ -1583,6 +1897,8 @@ ZAMAN.sor=(tur,a)=>ZAMAN.bekle.then(k=>new Promise(t=>{const n=++ZAMAN._n;ZAMAN.
 
     def acilanlar(self, l):
         self.acik_l = l
+        self.hayvanlar.ciz()
+        self.hayvanlar2.ciz()
         self.buyume.liste(l)
 
     def yukle(self):
@@ -1616,7 +1932,7 @@ TEKLER = {"fm": ("Dosya Yöneticisi", 820, 540), "uc": ("Uçbirim", 780, 480),
           "pano": ("Pano", 420, 420), "alarmc": ("Alarm", 380, 210),
           "yazp": ("Yazı", 840, 660), "ciz": ("Çizim", 940, 640), "kart": ("Kartoteks", 520, 520),
           "skay": ("Ses Kaydedici", 480, 340), "kar": ("Karakter Tablosu", 520, 480),
-          "bul": ("Ara", 760, 560), "ekl": ("Ekran Klavyesi", 860, 330)}
+          "bul": ("Ara", 760, 560), "ekl": ("Ekran Klavyesi", 860, 376)}
 # masaüstünün kendi programları; ayrı pencerede oldukları için yeni açılan hep öne gelir
 AYRI = {"not": ("Notlar", 480, 400), "hesap": ("Hesap makinesi", 300, 420), "saat": ("Saat", 410, 390),
         "takvim": ("Takvim", 400, 550), "muzik": ("Müzik Çalar", 450, 480), "video": ("Video Oynatıcı", 640, 600),
@@ -1626,10 +1942,11 @@ AYRI = {"not": ("Notlar", 480, 400), "hesap": ("Hesap makinesi", 300, 420), "saa
         "yzc": ("Yazıcılar", 570, 410), "klv": ("Klavye", 440, 510), "klt": ("Kilit ve uyku", 440, 390),
         "vrs": ("Varsayılan programlar", 430, 470), "trh": ("Tarih ve saat", 430, 410),
         "dil": ("Dil", 470, 560), "frh": ("Fare hızı ve pencereler", 450, 560), "agx": ("Ağ ve VPN", 470, 510),
-        "eris": ("Erişilebilirlik", 430, 420), "hsp": ("Kullanıcı hesapları", 480, 400), "ekk": ("Ekran Görüntüsü", 430, 420),
+        "eris": ("Erişilebilirlik", 430, 420), "hsp": ("Kullanıcı hesapları", 480, 400), "prg": ("Program Ekle ve Kaldır", 600, 560), "ekk": ("Ekran Görüntüsü", 430, 420),
         "mak": ("Makro Kaydedici", 480, 510), "bilgi": ("Hakkında", 350, 260)}
-TEKLER |= AYRI | {"koru": ("Ekran Koruyucu", 800, 600)}
-TEKIL = ("yazp", "ciz", "kart", "skay", "kar", "bul", "ekl", "koru", *AYRI)  # bir kez açılır, yine istenince öne gelir
+TEKLER |= AYRI | {"koru": ("Ekran Koruyucu", 800, 600), "karsila": ("Zamanda Yolculuk", 800, 600),
+                  "kapat": ("Bilgisayarı Kapat", 800, 600), "oyunm": ("Oyun Modu", 1280, 800)}
+TEKIL = ("yazp", "ciz", "kart", "skay", "kar", "bul", "ekl", "koru", "karsila", "kapat", "oyunm", *AYRI)  # bir kez açılır, yine istenince öne gelir
 
 
 class Kanat(QMainWindow):
@@ -1683,6 +2000,16 @@ class Kanatlar:
         self.bulucu.bulundu.connect(self.bulundu)
         self.bak = QTimer(ana, singleShot=True, interval=700)
         self.bak.timeout.connect(self.ara)
+
+    def temizle(self):
+        """Sayfa yenilenince (yedekten yükleme, varsayılana dönme) eskisinin pencereleri kapanır."""
+        for w in [*self.l.values(), *self.bekle]:
+            w.bitti = True
+            w.close()
+        self.l.clear()
+        self.bekle.clear()
+        self.sira.clear()
+        self.istek.clear()
 
     def yer_bak(self):
         self.bak.start()
@@ -1794,12 +2121,13 @@ class TekPencere(QMainWindow):
         if uygulama in TEKLER:
             ad = dil.t(ad)
         self.setWindowTitle(ad)
-        self.resize(en, boy)
+        self.resize(en, boy + 26)  # üstte geri ve ileri düğmelerinin çubuğu durur
         self.sayfa = Sayfa(ana.profil, self)
         ana.sayfa_kur(self.sayfa)
         self.sayfa.titleChanged.connect(self.baslik)
         self.gorunum = QWebEngineView(self)
         self.gorunum.setPage(self.sayfa)
+        ana.surukle.izle(self.gorunum)
         self.gorunum.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.setCentralWidget(self.gorunum)
         self.gorunum.setFocus()
@@ -1808,6 +2136,14 @@ class TekPencere(QMainWindow):
             q.addQueryItem(k, QUrl.toPercentEncoding(v).data().decode())
         u.setQuery(q)
         self.sayfa.load(u)
+
+    def kapat_goster(self):
+        try:
+            if self.yigin.currentWidget() is not self.gorunum:
+                self.yigin.setCurrentWidget(self.gorunum)
+                self.gorunum.setFocus()
+        except RuntimeError:  # pencere bu arada kapanmış
+            pass
 
     def baslik(self, t):
         if self.uygulama != "masa2" and t and not t.startswith(BASLIK) and "index.html" not in t:
@@ -1861,7 +2197,7 @@ def main():
                      "--why=Güç düğmesi Bilgisayarı Kapat penceresini açar", "--mode=block",
                      "tail", f"--pid={os.getpid()}", "-f", "/dev/null")
     p = Pencere(veri)
-    p.showMaximized()
+    p.showFullScreen() if SIFIRDAN else p.showMaximized()
     return app.exec()
 
 

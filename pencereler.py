@@ -152,7 +152,7 @@ class Pencereler(Baglanti):
     def liste(self):
         with self.kilit:
             return [{"no": n, "ad": q["ad"], "app": q["app"], "kucuk": 1 in q["durum"],
-                     "onde": 2 in q["durum"]} for n, q in self.p.items()]
+                     "onde": 2 in q["durum"], "tam": 3 in q["durum"]} for n, q in self.p.items()]
 
     def yap(self, no, is_):
         with self.kilit:
